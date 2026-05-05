@@ -1,0 +1,929 @@
+// src/components/user/UserDashboard.jsx
+import React, { useState, useEffect } from "react";
+import {
+  BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
+} from "recharts";
+import { 
+  User, Award, ShoppingBag, Clock, Star, Gift, CreditCard, 
+  MapPin, Phone, Mail, Edit, Eye, Download, Save, X, Loader2 
+} from "lucide-react";
+import { Card, CardContent } from "../components/ui/card";
+import { Button } from "../components/ui/button";
+import LogoutButton from "../components/common/LogoutButton";
+import { useAuth } from "../context/AuthContext";
+import { toast } from "react-hot-toast";
+
+const pointsHistory = [
+  { month: "Jan", earned: 120, redeemed: 50, balance: 70 },
+  { month: "Feb", earned: 150, redeemed: 80, balance: 140 },
+  { month: "Mar", earned: 200, redeemed: 60, balance: 280 },
+  { month: "Apr", earned: 180, redeemed: 100, balance: 360 },
+  { month: "May", earned: 220, redeemed: 90, balance: 490 },
+];
+
+const recentOrders = [
+  { id: "ORD001", date: "2025-08-28", items: 3, total: 250, status: "Delivered", points: 25 },
+  { id: "ORD002", date: "2025-08-25", items: 2, total: 180, status: "Shipped", points: 18 },
+  { id: "ORD003", date: "2025-08-20", items: 5, total: 420, status: "Delivered", points: 42 },
+  { id: "ORD004", date: "2025-08-15", items: 1, total: 95, status: "Delivered", points: 10 },
+  { id: "ORD005", date: "2025-08-10", items: 4, total: 320, status: "Delivered", points: 32 },
+];
+
+const pointsBreakdown = [
+  { name: "Purchases", value: 60, points: 294 },
+  { name: "Referrals", value: 25, points: 122 },
+  { name: "Reviews", value: 10, points: 49 },
+  { name: "Bonus", value: 5, points: 25 },
+];
+
+const rewardTiers = [
+  { name: "Bronze", minPoints: 0, maxPoints: 199, benefits: ["5% Discount", "Free Shipping on LKR 5,000+"] },
+  { name: "Silver", minPoints: 200, maxPoints: 499, benefits: ["10% Discount", "Free Shipping", "Priority Support"] },
+  { name: "Gold", minPoints: 500, maxPoints: 999, benefits: ["15% Discount", "Free Shipping", "Early Access", "Birthday Bonus"] },
+  { name: "Platinum", minPoints: 1000, maxPoints: null, benefits: ["20% Discount", "Free Shipping", "VIP Support", "Exclusive Products"] },
+];
+
+const availableRewards = [
+  { id: 1, name: "LKR 1,000 Off Coupon", points: 100, description: "Get LKR 1,000 off your next purchase", type: "discount" },
+  { id: 2, name: "Free Shipping", points: 50, description: "Free shipping on any order", type: "shipping" },
+  { id: 3, name: "LKR 2,500 Gift Card", points: 250, description: "Digital gift card for future purchases", type: "gift_card" },
+  { id: 4, name: "Premium Product", points: 500, description: "Exclusive premium product access", type: "product" },
+];
+
+const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042'];
+
+const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+
+export default function UserDashboard() {
+  const [activeTab, setActiveTab] = useState("overview");
+  const [isEditing, setIsEditing] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isOrdersLoading, setIsOrdersLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [orders, setOrders] = useState([]);
+  const { user, token, updateUser } = useAuth();
+  
+  const [userProfile, setUserProfile] = useState({
+    name: user?.name || '',
+    email: user?.email || '',
+    nic: user?.nic || '',
+    phone: user?.phone || '',
+    address: user?.address || {
+      street: '',
+      city: '',
+      state: '',
+      postalCode: ''
+    },
+    memberSince: user?.createdAt || new Date().toISOString(),
+    totalPoints: user?.points || 0,
+    currentTier: calculateTier(user?.points || 0),
+    totalOrders: user?.totalOrders || 0,
+    totalSpent: user?.totalSpent || 0
+  });
+
+  // Calculate user tier based on points
+  function calculateTier(points) {
+    if (points >= 1000) return 'Gold';
+    if (points >= 500) return 'Silver';
+    return 'Bronze';
+  }
+
+  // Format date to readable string
+  const formatDate = (dateString) => {
+    if (!dateString) return 'N/A';
+    const options = { year: 'numeric', month: 'long', day: 'numeric' };
+    return new Date(dateString).toLocaleDateString(undefined, options);
+  };
+
+  // Fetch user's orders
+  const fetchUserOrders = async () => {
+    if (!user?._id) return;
+    
+    try {
+      setIsOrdersLoading(true);
+      const response = await fetch(`${API_BASE_URL}/sales/orders?userId=${user._id}`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to fetch orders');
+      }
+
+      const data = await response.json();
+      setOrders(data);
+    } catch (err) {
+      console.error('Error fetching orders:', err);
+      toast.error('Failed to load orders');
+    } finally {
+      setIsOrdersLoading(false);
+    }
+  };
+
+  // Fetch user profile data
+  const fetchUserProfile = async () => {
+    try {
+      setIsLoading(true);
+      const response = await fetch(`${API_BASE_URL}/users/profile`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        }
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to fetch user profile');
+      }
+
+      const data = await response.json();
+      setUserProfile({
+        ...data,
+        currentTier: calculateTier(data.points || 0),
+        memberSince: data.createdAt || new Date().toISOString()
+      });
+      
+      // Update auth context with latest user data
+      updateUser({
+        ...user,
+        ...data
+      });
+      
+    } catch (err) {
+      console.error('Error fetching user profile:', err);
+      setError(err.message);
+      toast.error('Failed to load user profile');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Update user profile
+  const handleUpdateProfile = async (e) => {
+    e.preventDefault();
+    try {
+      setIsLoading(true);
+      const response = await fetch(`${API_BASE_URL}/users/profile`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          name: userProfile.name,
+          phone: userProfile.phone,
+          address: userProfile.address
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to update profile');
+      }
+
+      const updatedUser = await response.json();
+      setUserProfile(prev => ({
+        ...prev,
+        ...updatedUser,
+        currentTier: calculateTier(updatedUser.points || prev.totalPoints)
+      }));
+      
+      // Update auth context
+      updateUser({
+        ...user,
+        ...updatedUser
+      });
+      
+      setIsEditing(false);
+      toast.success('Profile updated successfully');
+      
+    } catch (err) {
+      console.error('Error updating profile:', err);
+      toast.error('Failed to update profile');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Fetch user data on component mount and when user changes
+  useEffect(() => {
+    if (token) {
+      fetchUserProfile();
+      fetchUserOrders();
+    }
+  }, [token, user?._id]);
+
+  const menuItems = [
+    { name: "Dashboard Overview", key: "overview", icon: <User size={20} /> },
+    { name: "My Orders", key: "orders", icon: <ShoppingBag size={20} /> },
+    { name: "Points & Rewards", key: "points", icon: <Award size={20} /> },
+    { name: "Profile Settings", key: "profile", icon: <User size={20} /> },
+  ];
+
+  // Format currency
+  const formatCurrency = (amount) => {
+    return new Intl.NumberFormat('en-LK', {
+      style: 'currency',
+      currency: 'LKR',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    }).format(amount);
+  };
+
+  // Format order date
+  const formatOrderDate = (dateString) => {
+    return new Date(dateString).toLocaleDateString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric'
+    });
+  };
+
+  const getStatusColor = (status) => {
+    if (!status) return 'bg-gray-100 text-gray-800';
+    
+    const statusLower = status.toLowerCase();
+    switch (statusLower) {
+      case 'delivered':
+      case 'completed':
+        return 'bg-green-100 text-green-800';
+      case 'shipped':
+      case 'in_transit':
+        return 'bg-blue-100 text-blue-800';
+      case 'processing':
+      case 'pending':
+        return 'bg-yellow-100 text-yellow-800';
+      case 'cancelled':
+      case 'rejected':
+      case 'failed':
+        return 'bg-red-100 text-red-800';
+      case 'refunded':
+        return 'bg-purple-100 text-purple-800';
+      default:
+        return 'bg-gray-100 text-gray-800';
+    }
+  };
+
+  const getCurrentTier = () => {
+    return rewardTiers.find(tier => 
+      userProfile.totalPoints >= tier.minPoints && 
+      (tier.maxPoints === null || userProfile.totalPoints <= tier.maxPoints)
+    );
+  };
+
+  const getNextTier = () => {
+    const currentTier = getCurrentTier();
+    const currentIndex = rewardTiers.findIndex(tier => tier.name === currentTier.name);
+    return currentIndex < rewardTiers.length - 1 ? rewardTiers[currentIndex + 1] : null;
+  };
+
+  const handleViewOrder = async (orderId) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/sales/orders/${orderId}`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to fetch order details');
+      }
+
+      const order = await response.json();
+      // Here you can show a modal with order details
+      console.log('Order details:', order);
+      
+      // For now, just show an alert with order details
+      alert(`Order #${order.orderNumber}\nStatus: ${order.status}\nTotal: ${formatCurrency(order.totalAmount)}\nItems: ${order.items?.length || 0}`);
+      
+    } catch (err) {
+      console.error('Error fetching order details:', err);
+      toast.error('Failed to load order details');
+    }
+  };
+
+  const renderOverview = () => {
+    const currentTier = getCurrentTier();
+    const nextTier = getNextTier();
+    const progressToNext = nextTier ? ((userProfile.totalPoints - currentTier.minPoints) / (nextTier.minPoints - currentTier.minPoints)) * 100 : 100;
+
+    return (
+      <>
+        {/* Welcome Section */}
+        <div className="bg-gradient-to-r from-blue-600 to-purple-600 rounded-2xl p-6 text-white mb-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-2xl font-bold mb-2">Welcome back, {userProfile.name}!</h2>
+              <p className="text-blue-100">Member since {userProfile.memberSince}</p>
+            </div>
+            <div className="text-right">
+              <div className="flex items-center space-x-2 mb-2">
+                <Star className="text-yellow-300" size={24} />
+                <span className="text-xl font-bold">{currentTier.name} Member</span>
+              </div>
+              <p className="text-blue-100">{userProfile.totalPoints} points available</p>
+            </div>
+          </div>
+          
+          {nextTier && (
+            <div className="mt-4">
+              <div className="flex justify-between text-sm mb-2">
+                <span>Progress to {nextTier.name}</span>
+                <span>{nextTier.minPoints - userProfile.totalPoints} points to go</span>
+              </div>
+              <div className="w-full bg-blue-500 rounded-full h-2">
+                <div 
+                  className="bg-yellow-300 h-2 rounded-full transition-all duration-300" 
+                  style={{ width: `${Math.min(progressToNext, 100)}%` }}
+                ></div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Stats Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
+          <Card className="p-4 shadow-lg rounded-2xl">
+            <CardContent className="flex items-center space-x-4">
+              <Award className="text-yellow-600" size={32} />
+              <div>
+                <p className="text-gray-500">Total Points</p>
+                <h2 className="text-xl font-bold">{userProfile.totalPoints}</h2>
+                <p className="text-sm text-yellow-600">+32 this month</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="p-4 shadow-lg rounded-2xl">
+            <CardContent className="flex items-center space-x-4">
+              <ShoppingBag className="text-blue-600" size={32} />
+              <div>
+                <p className="text-gray-500">Total Orders</p>
+                <h2 className="text-xl font-bold">{userProfile.totalOrders}</h2>
+                <p className="text-sm text-blue-600">3 this month</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="p-4 shadow-lg rounded-2xl">
+            <CardContent className="flex items-center space-x-4">
+              <CreditCard className="text-green-600" size={32} />
+              <div>
+                <p className="text-gray-500">Total Spent</p>
+                <h2 className="text-xl font-bold">LKR {userProfile.totalSpent}</h2>
+                <p className="text-sm text-green-600">LKR 42,000 this month</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="p-4 shadow-lg rounded-2xl">
+            <CardContent className="flex items-center space-x-4">
+              <Gift className="text-purple-600" size={32} />
+              <div>
+                <p className="text-gray-500">Available Rewards</p>
+                <h2 className="text-xl font-bold">8</h2>
+                <p className="text-sm text-purple-600">2 expiring soon</p>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Charts */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+          <Card className="p-4 shadow-lg rounded-2xl">
+            <h2 className="text-lg font-bold mb-4">Points History</h2>
+            <ResponsiveContainer width="100%" height={300}>
+              <LineChart data={pointsHistory}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="month" />
+                <YAxis />
+                <Tooltip />
+                <Legend />
+                <Line type="monotone" dataKey="earned" stroke="#16a34a" strokeWidth={2} name="Earned" />
+                <Line type="monotone" dataKey="redeemed" stroke="#dc2626" strokeWidth={2} name="Redeemed" />
+                <Line type="monotone" dataKey="balance" stroke="#2563eb" strokeWidth={3} name="Balance" />
+              </LineChart>
+            </ResponsiveContainer>
+          </Card>
+          <Card className="p-4 shadow-lg rounded-2xl">
+            <h2 className="text-lg font-bold mb-4">Points Sources</h2>
+            <ResponsiveContainer width="100%" height={300}>
+              <PieChart>
+                <Pie
+                  data={pointsBreakdown}
+                  cx="50%"
+                  cy="50%"
+                  labelLine={false}
+                  label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                  outerRadius={80}
+                  fill="#8884d8"
+                  dataKey="value"
+                >
+                  {pointsBreakdown.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                  ))}
+                </Pie>
+                <Tooltip />
+              </PieChart>
+            </ResponsiveContainer>
+          </Card>
+        </div>
+
+        {/* Recent Activity */}
+        <Card className="p-4 shadow-lg rounded-2xl">
+          <h2 className="text-lg font-bold mb-4">Recent Orders</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-gray-200">
+                  <th className="p-3">Order ID</th>
+                  <th className="p-3">Date</th>
+                  <th className="p-3">Items</th>
+                  <th className="p-3">Total</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3">Points Earned</th>
+                  <th className="p-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recentOrders.slice(0, 3).map(order => (
+                  <tr key={order.id} className="border-b hover:bg-gray-50">
+                    <td className="p-3 font-medium">{order.id}</td>
+                    <td className="p-3">{order.date}</td>
+                    <td className="p-3">{order.items} items</td>
+                    <td className="p-3 font-bold">${order.total}</td>
+                    <td className="p-3">
+                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusColor(order.status)}`}>
+                        {order.status}
+                      </span>
+                    </td>
+                    <td className="p-3 text-yellow-600 font-medium">+{order.points} pts</td>
+                    <td className="p-3">
+                      <Button variant="outline" size="sm"><Eye size={16} /></Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      </>
+    );
+  };
+
+  const renderOrdersTab = () => (
+    <div className="space-y-6">
+      <div className="flex justify-between items-center">
+        <h3 className="text-xl font-semibold">My Orders</h3>
+        <button 
+          onClick={fetchUserOrders}
+          disabled={isOrdersLoading}
+          className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {isOrdersLoading ? (
+            <>
+              <Loader2 className="animate-spin -ml-1 mr-2 h-4 w-4" />
+              Refreshing...
+            </>
+          ) : 'Refresh'}
+        </button>
+      </div>
+      
+      {isOrdersLoading && orders.length === 0 ? (
+        <div className="flex justify-center items-center py-12">
+          <Loader2 className="animate-spin h-8 w-8 text-blue-600" />
+          <span className="ml-2">Loading your orders...</span>
+        </div>
+      ) : orders.length === 0 ? (
+        <div className="text-center py-12 bg-gray-50 rounded-lg">
+          <ShoppingBag className="mx-auto h-12 w-12 text-gray-400" />
+          <h3 className="mt-2 text-sm font-medium text-gray-900">No orders found</h3>
+          <p className="mt-1 text-sm text-gray-500">You haven't placed any orders yet.</p>
+        </div>
+      ) : (
+        <div className="bg-white rounded-lg shadow overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Order #</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Date</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Items</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                  <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="bg-white divide-y divide-gray-200">
+                {orders.map((order) => (
+                  <tr key={order._id} className="hover:bg-gray-50">
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-blue-600">
+                      #{order.orderNumber || order._id.substring(18, 24).toUpperCase()}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                      {formatOrderDate(order.createdAt || order.orderDate)}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                      {order.items?.length || 0} item{order.items?.length !== 1 ? 's' : ''}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                      {formatCurrency(order.totalAmount || 0)}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${getStatusColor(order.status)}`}>
+                        {order.status || 'Pending'}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                      <button 
+                        onClick={() => handleViewOrder(order._id)}
+                        className="text-blue-600 hover:text-blue-900 mr-4"
+                      >
+                        View
+                      </button>
+                      {['processing', 'shipped'].includes(order.status?.toLowerCase()) && (
+                        <button className="text-green-600 hover:text-green-900">
+                          Track
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const renderPoints = () => (
+    <div className="space-y-6">
+      {/* Current Tier Status */}
+      <Card className="p-6 shadow-lg rounded-2xl">
+        <h2 className="text-lg font-bold mb-4">Membership Status</h2>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          {rewardTiers.map((tier, index) => {
+            const isCurrentTier = tier.name === getCurrentTier().name;
+            return (
+              <div key={tier.name} className={`p-4 rounded-lg border-2 ${isCurrentTier ? 'border-blue-500 bg-blue-50' : 'border-gray-200'}`}>
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className={`font-bold ${isCurrentTier ? 'text-blue-600' : 'text-gray-600'}`}>{tier.name}</h3>
+                  {isCurrentTier && <Star className="text-yellow-500" size={20} />}
+                </div>
+                <p className="text-sm text-gray-500 mb-3">
+                  {tier.minPoints} - {tier.maxPoints || '∞'} points
+                </p>
+                <ul className="text-xs space-y-1">
+                  {tier.benefits.map((benefit, idx) => (
+                    <li key={idx} className="text-gray-600">• {benefit}</li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
+      {/* Available Rewards */}
+      <Card className="p-6 shadow-lg rounded-2xl">
+        <h2 className="text-lg font-bold mb-4">Available Rewards</h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {availableRewards.map(reward => (
+            <div key={reward.id} className="border rounded-lg p-4">
+              <div className="flex justify-between items-start mb-2">
+                <h3 className="font-medium">{reward.name}</h3>
+                <span className="text-yellow-600 font-bold">{reward.points} pts</span>
+              </div>
+              <p className="text-sm text-gray-600 mb-3">{reward.description}</p>
+              <Button 
+                className={`w-full ${userProfile.totalPoints >= reward.points ? 'bg-blue-600 text-white' : 'bg-gray-300 text-gray-500'}`}
+                disabled={userProfile.totalPoints < reward.points}
+              >
+                {userProfile.totalPoints >= reward.points ? 'Redeem' : 'Not Enough Points'}
+              </Button>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {/* Points History Chart */}
+      <Card className="p-6 shadow-lg rounded-2xl">
+        <h2 className="text-lg font-bold mb-4">Points Activity</h2>
+        <ResponsiveContainer width="100%" height={300}>
+          <BarChart data={pointsHistory}>
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis dataKey="month" />
+            <YAxis />
+            <Tooltip />
+            <Legend />
+            <Bar dataKey="earned" fill="#16a34a" name="Points Earned" />
+            <Bar dataKey="redeemed" fill="#dc2626" name="Points Redeemed" />
+          </BarChart>
+        </ResponsiveContainer>
+      </Card>
+    </div>
+  );
+
+  const renderProfile = () => {
+    if (isLoading && !isEditing) {
+      return (
+        <div className="flex justify-center items-center h-64">
+          <Loader2 className="h-8 w-8 animate-spin text-blue-500" />
+          <span className="ml-2">Loading profile...</span>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-6">
+        <div className="flex justify-between items-center">
+          <h2 className="text-2xl font-bold">My Profile</h2>
+          {!isEditing ? (
+            <Button 
+              variant="outline" 
+              size="sm"
+              onClick={() => setIsEditing(true)}
+              disabled={isLoading}
+              <Button 
+                onClick={() => setIsEditing(true)}
+                className="bg-blue-600 hover:bg-blue-700 text-white"
+              >
+                <Edit size={16} className="mr-2" />
+                Edit Profile
+              </Button>
+            )}
+          </div>
+        </div>
+        
+        {error && (
+          <div className="bg-red-50 border-l-4 border-red-500 p-4">
+            <div className="flex">
+              <div className="flex-shrink-0">
+                <svg className="h-5 w-5 text-red-500" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
+                </svg>
+              </div>
+              <div className="ml-3">
+                <p className="text-sm text-red-700">
+                  {error}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+        
+        <Card className="p-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+              <h3 className="text-lg font-semibold mb-4">Personal Information</h3>
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Full Name</label>
+                  {isEditing ? (
+                    <input
+                      type="text"
+                      value={userProfile.name}
+                      onChange={(e) => setUserProfile({...userProfile, name: e.target.value})}
+                      className="w-full p-2 border rounded-md"
+                      disabled={isLoading}
+                    />
+                  ) : (
+                    <p className="text-gray-900">{userProfile.name || 'Not provided'}</p>
+                  )}
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                  <p className="text-gray-900">{userProfile.email || 'Not provided'}</p>
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">NIC</label>
+                  <p className="text-gray-900">{userProfile.nic || 'Not provided'}</p>
+                </div>
+                
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Phone Number</label>
+                  {isEditing ? (
+                    <input
+                      type="tel"
+                      value={userProfile.phone}
+                      onChange={(e) => setUserProfile({...userProfile, phone: e.target.value})}
+                      className="w-full p-2 border rounded-md"
+                      disabled={isLoading}
+                    />
+                  ) : (
+                    <p className="text-gray-900">{userProfile.phone || 'Not provided'}</p>
+                  )}
+                </div>
+              </div>
+            </div>
+            
+            <div>
+              <h3 className="text-lg font-semibold mb-4">Address</h3>
+              {isEditing ? (
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Street Address</label>
+                    <input
+                      type="text"
+                      value={userProfile.address?.street || ''}
+                      onChange={(e) => setUserProfile({
+                        ...userProfile,
+                        address: {
+                          ...userProfile.address,
+                          street: e.target.value
+                        }
+                      })}
+                      className="w-full p-2 border rounded-md"
+                      disabled={isLoading}
+                    />
+                  </div>
+                  
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">City</label>
+                      <input
+                        type="text"
+                        value={userProfile.address?.city || ''}
+                        onChange={(e) => setUserProfile({
+                          ...userProfile,
+                          address: {
+                            ...userProfile.address,
+                            city: e.target.value
+                          }
+                        })}
+                        className="w-full p-2 border rounded-md"
+                        disabled={isLoading}
+                      />
+                    </div>
+                    
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">State/Province</label>
+                      <input
+                        type="text"
+                        value={userProfile.address?.state || ''}
+                        onChange={(e) => setUserProfile({
+                          ...userProfile,
+                          address: {
+                            ...userProfile.address,
+                            state: e.target.value
+                          }
+                        })}
+                        className="w-full p-2 border rounded-md"
+                        disabled={isLoading}
+                      />
+                    </div>
+                    
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Postal Code</label>
+                      <input
+                        type="text"
+                        value={userProfile.address?.postalCode || ''}
+                        onChange={(e) => setUserProfile({
+                          ...userProfile,
+                          address: {
+                            ...userProfile.address,
+                            postalCode: e.target.value
+                          }
+                        })}
+                        className="w-full p-2 border rounded-md"
+                        disabled={isLoading}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-gray-900">
+                    {userProfile.address?.street || 'No address provided'}
+                  </p>
+                  {userProfile.address?.city && (
+                    <p className="text-gray-900">
+                      {userProfile.address.city}{userProfile.address.state ? `, ${userProfile.address.state}` : ''}
+                    </p>
+                  )}
+                  {userProfile.address?.postalCode && (
+                    <p className="text-gray-900">
+                      {userProfile.address.postalCode}
+                    </p>
+                  )}
+                  <Button 
+                    onClick={() => setIsEditing(true)}
+                    variant="outline"
+                    size="sm"
+                    className="mt-2"
+                  >
+                    <Edit size={14} className="mr-1" /> Edit Address
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            {/* Security Settings */}
+            <div className="mt-8 pt-8 border-t border-gray-200">
+              <h4 className="text-lg font-medium text-gray-900 mb-4">Security</h4>
+              <div className="space-y-4">
+                <div className="flex justify-between items-center p-4 border rounded-lg">
+                  <div>
+                    <p className="font-medium">Change Password</p>
+                    <p className="text-sm text-gray-500">Update your password regularly to keep your account secure</p>
+                  </div>
+                  <Button variant="outline" size="sm">Change</Button>
+                </div>
+                <div className="flex justify-between items-center p-4 border rounded-lg">
+                  <div>
+                    <p className="font-medium">Two-Factor Authentication</p>
+                    <p className="text-sm text-gray-500">Add extra security to your account</p>
+                  </div>
+                  <Button variant="outline" size="sm">Enable</Button>
+                </div>
+                <div className="flex justify-between items-center p-4 border rounded-lg">
+                  <div>
+                    <p className="font-medium">Privacy Settings</p>
+                    <p className="text-sm text-gray-500">Manage your privacy preferences</p>
+                  </div>
+                  <Button variant="outline" size="sm">Manage</Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderContent = () => {
+    switch (activeTab) {
+      case "overview": return renderOverview();
+      case "orders": return renderOrdersTab();
+      case "points": return renderPoints();
+      case "profile": return renderProfile();
+      default: return renderOverview();
+    }
+  };
+
+  return (
+    <div className="flex h-screen bg-gray-50">
+      {/* Enhanced Sidebar */}
+      <aside className="w-72 bg-white shadow-xl border-r border-gray-200">
+        <div className="p-6 border-b border-gray-200">
+          <div className="flex items-center space-x-3">
+            <div className="w-10 h-10 bg-gradient-to-r from-blue-600 to-purple-600 rounded-xl flex items-center justify-center">
+              <User className="text-white" size={20} />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-gray-900">User Portal</h2>
+              <p className="text-sm text-gray-500">{userProfile.currentTier} Member</p>
+            </div>
+          </div>
+        </div>
+        
+        <nav className="p-4 space-y-2">
+          {menuItems.map((item) => (
+            <button
+              key={item.key}
+              onClick={() => setActiveTab(item.key)}
+              className={`w-full flex items-center space-x-3 p-3 rounded-xl transition-all duration-200 ${
+                activeTab === item.key
+                  ? "bg-gradient-to-r from-blue-500 to-purple-600 text-white shadow-lg"
+                  : "text-gray-700 hover:bg-gray-100"
+              }`}
+            >
+              {item.icon}
+              <span className="font-medium">{item.name}</span>
+            </button>
+          ))}
+          <div className="pt-2">
+            <LogoutButton />
+          </div>
+        </nav>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 overflow-auto">
+        {/* Enhanced Header */}
+        <header className="bg-white border-b border-gray-200 p-6">
+          <div className="flex justify-between items-center">
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900">User Dashboard</h1>
+              <p className="text-gray-600 mt-1">Welcome back, {userProfile.name}</p>
+            </div>
+            <div className="flex items-center space-x-4">
+              <div className="text-right">
+                <p className="text-sm text-gray-500">Available Points</p>
+                <p className="text-xl font-bold text-yellow-600">{userProfile.totalPoints}</p>
+              </div>
+              <Button className="bg-gradient-to-r from-blue-600 to-purple-600 text-white px-6 py-2 rounded-lg shadow-lg hover:shadow-xl transition-all duration-200">
+                Shop Now
+              </Button>
+            </div>
+          </div>
+        </header>
+
+        <div className="p-6">
+          {renderContent()}
+        </div>
+      </div>
+    </div>
+  );
+}
